@@ -120,7 +120,7 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
               <string name="app_name">Auto Clicker</string>
-              <string name="service_desc">Screen par ek tap har 0.05 second baad karta hai.</string>
+              <string name="service_desc">Screen par set kiye hue time ke baad tap karta hai.</string>
           </resources>
           EOF
 
@@ -129,16 +129,38 @@ jobs:
 
           import android.app.Activity;
           import android.content.Intent;
+          import android.content.SharedPreferences;
           import android.os.Bundle;
           import android.provider.Settings;
+          import android.text.InputType;
+          import android.view.View;
           import android.widget.Button;
+          import android.widget.EditText;
           import android.widget.LinearLayout;
+          import android.widget.RadioButton;
+          import android.widget.RadioGroup;
           import android.widget.TextView;
+          import android.widget.Toast;
 
           public class MainActivity extends Activity {
+              public static final String PREFS = "cfg";
+              public static final String KEY_INTERVAL = "interval";
+              public static final String KEY_MULTI = "multi";
+              public static final String KEY_COUNT = "count";
+              public static final long DEFAULT_INTERVAL = 150;
+              public static final long MIN_INTERVAL = 50;
+              public static final String KEY_SIZE = "size";
+              public static final int DEFAULT_SIZE = 70;
+              public static final int MIN_SIZE = 30;
+              public static final int MAX_SIZE = 150;
+              public static final int MIN_COUNT = 2;
+              public static final int MAX_COUNT = 5;
+
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+                  final SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+
                   LinearLayout layout = new LinearLayout(this);
                   layout.setOrientation(LinearLayout.VERTICAL);
                   layout.setPadding(48, 96, 48, 48);
@@ -146,12 +168,94 @@ jobs:
                   TextView text = new TextView(this);
                   text.setTextSize(16);
                   text.setText("Istemal ka tareeqa:\n\n"
-                          + "1. Neeche button dabayein aur Accessibility mein 'Auto Clicker' ko ON karein.\n"
-                          + "2. Screen par ek laal gol nishan (target) aur ek OFF button nazar aayega.\n"
-                          + "3. Target ko us jagah le jayein jahan click karna hai.\n"
-                          + "4. Game kholein aur OFF button par tap karein. Yeh ON ho jayega aur har 0.05s par click hoga.\n"
-                          + "5. Dobara button dabayein to click band ho jayega.\n\n"
-                          + "Dono ko khenchkar kahin bhi rakh sakte hain.\n");
+                          + "1. Neeche mode aur time chunein, phir Save dabayein.\n"
+                          + "2. Accessibility Settings mein 'Auto Clicker' ko ON karein.\n"
+                          + "3. Screen par laal gol nishan (1, 2, 3...) aur OFF button nazar aayega.\n"
+                          + "4. Har nishan ko us jagah le jayein jahan click karna hai.\n"
+                          + "5. Game kholein aur OFF button par tap karein. Yeh ON ho jayega.\n"
+                          + "6. Dobara button dabayein to click band ho jayega.\n\n"
+                          + "Sab ko khenchkar kahin bhi rakh sakte hain.\n");
+
+                  TextView modeLabel = new TextView(this);
+                  modeLabel.setTextSize(16);
+                  modeLabel.setText("Mode chunein:");
+
+                  final RadioButton single = new RadioButton(this);
+                  single.setText("Sirf 1 jagah click");
+                  final RadioButton multi = new RadioButton(this);
+                  multi.setText("Kai jagah click (bari bari, 1 se shuru)");
+                  RadioGroup group = new RadioGroup(this);
+                  group.addView(single);
+                  group.addView(multi);
+
+                  TextView countLabel = new TextView(this);
+                  countLabel.setTextSize(16);
+                  countLabel.setText("Kai jagah mode mein kitni jagah? (" + MIN_COUNT + " se " + MAX_COUNT + ")");
+
+                  final EditText countInput = new EditText(this);
+                  countInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+                  countInput.setText(String.valueOf(prefs.getInt(KEY_COUNT, MIN_COUNT)));
+
+                  TextView label = new TextView(this);
+                  label.setTextSize(16);
+                  label.setText("Do taps ke beech ka time (milliseconds)\n"
+                          + "1000 = 1 second. Kam az kam " + MIN_INTERVAL + ".");
+
+                  final EditText input = new EditText(this);
+                  input.setInputType(InputType.TYPE_CLASS_NUMBER);
+                  input.setText(String.valueOf(prefs.getLong(KEY_INTERVAL, DEFAULT_INTERVAL)));
+
+                  TextView sizeLabel = new TextView(this);
+                  sizeLabel.setTextSize(16);
+                  sizeLabel.setText("Nishan ka size (" + MIN_SIZE + " se " + MAX_SIZE + "). Chhota nishan zyada sahi jagah par click karta hai.");
+
+                  final EditText sizeInput = new EditText(this);
+                  sizeInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+                  sizeInput.setText(String.valueOf(prefs.getInt(KEY_SIZE, DEFAULT_SIZE)));
+
+                  if (prefs.getBoolean(KEY_MULTI, false)) {
+                      multi.setChecked(true);
+                  } else {
+                      single.setChecked(true);
+                  }
+
+                  Button save = new Button(this);
+                  save.setText("Save");
+                  save.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) {
+                          long value;
+                          int count;
+                          int size;
+                          try {
+                              value = Long.parseLong(input.getText().toString().trim());
+                              count = Integer.parseInt(countInput.getText().toString().trim());
+                              size = Integer.parseInt(sizeInput.getText().toString().trim());
+                          } catch (NumberFormatException e) {
+                              Toast.makeText(MainActivity.this, "Sahi number likhein",
+                                      Toast.LENGTH_SHORT).show();
+                              return;
+                          }
+                          if (value < MIN_INTERVAL) value = MIN_INTERVAL;
+                          if (count < MIN_COUNT) count = MIN_COUNT;
+                          if (count > MAX_COUNT) count = MAX_COUNT;
+                          if (size < MIN_SIZE) size = MIN_SIZE;
+                          if (size > MAX_SIZE) size = MAX_SIZE;
+                          sizeInput.setText(String.valueOf(size));
+                          input.setText(String.valueOf(value));
+                          countInput.setText(String.valueOf(count));
+                          prefs.edit()
+                                  .putLong(KEY_INTERVAL, value)
+                                  .putInt(KEY_COUNT, count)
+                                  .putInt(KEY_SIZE, size)
+                                  .putBoolean(KEY_MULTI, multi.isChecked())
+                                  .apply();
+                          String msg = multi.isChecked()
+                                  ? "Save: " + count + " jagah, " + value + " ms"
+                                  : "Save: 1 jagah, " + value + " ms";
+                          Toast.makeText(MainActivity.this, msg, Toast.LENGTH_SHORT).show();
+                      }
+                  });
 
                   Button open = new Button(this);
                   open.setText("Accessibility Settings kholein");
@@ -159,8 +263,20 @@ jobs:
                           startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
 
                   layout.addView(text);
+                  layout.addView(modeLabel);
+                  layout.addView(group);
+                  layout.addView(countLabel);
+                  layout.addView(countInput);
+                  layout.addView(label);
+                  layout.addView(input);
+                  layout.addView(sizeLabel);
+                  layout.addView(sizeInput);
+                  layout.addView(save);
                   layout.addView(open);
-                  setContentView(layout);
+
+                  android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+                  scroll.addView(layout);
+                  setContentView(scroll);
               }
           }
           EOF
@@ -170,9 +286,11 @@ jobs:
 
           import android.accessibilityservice.AccessibilityService;
           import android.accessibilityservice.GestureDescription;
+          import android.content.SharedPreferences;
           import android.graphics.Color;
           import android.graphics.PixelFormat;
           import android.graphics.Path;
+          import android.graphics.Typeface;
           import android.graphics.drawable.GradientDrawable;
           import android.os.Handler;
           import android.os.Looper;
@@ -183,32 +301,84 @@ jobs:
           import android.view.accessibility.AccessibilityEvent;
           import android.widget.TextView;
 
+          import java.util.ArrayList;
+          import java.util.List;
+
           public class ClickService extends AccessibilityService {
-              private static final long INTERVAL_MS = 50; // 0.05 second
+              private static final long TAP_MS = 50; // tap kitni der dabta hai
 
               private WindowManager wm;
-              private View target;
-              private WindowManager.LayoutParams targetLp;
+              private final List<TextView> targets = new ArrayList<>();
+              private final List<WindowManager.LayoutParams> targetLps = new ArrayList<>();
+              private int idx = 0;
               private TextView button;
               private WindowManager.LayoutParams buttonLp;
               private GradientDrawable buttonBg;
               private boolean running = false;
               private final Handler handler = new Handler(Looper.getMainLooper());
 
+              private final SharedPreferences.OnSharedPreferenceChangeListener prefListener =
+                      new SharedPreferences.OnSharedPreferenceChangeListener() {
+                          @Override
+                          public void onSharedPreferenceChanged(SharedPreferences p, String key) {
+                              syncTargets();
+                          }
+                      };
+
+              private SharedPreferences prefs() {
+                  return getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE);
+              }
+
+              private long getInterval() {
+                  long v = prefs().getLong(MainActivity.KEY_INTERVAL, MainActivity.DEFAULT_INTERVAL);
+                  return Math.max(v, MainActivity.MIN_INTERVAL);
+              }
+
+              private int currentSizePx() {
+                  int v = prefs().getInt(MainActivity.KEY_SIZE, MainActivity.DEFAULT_SIZE);
+                  v = Math.max(MainActivity.MIN_SIZE, Math.min(MainActivity.MAX_SIZE, v));
+                  return dp(v);
+              }
+
+              private int wantedTargets() {
+                  SharedPreferences p = prefs();
+                  if (!p.getBoolean(MainActivity.KEY_MULTI, false)) return 1;
+                  int c = p.getInt(MainActivity.KEY_COUNT, MainActivity.MIN_COUNT);
+                  return Math.max(MainActivity.MIN_COUNT, Math.min(MainActivity.MAX_COUNT, c));
+              }
+
+              private void scheduleNext() {
+                  if (running) handler.postDelayed(clicker, getInterval());
+              }
+
               private final Runnable clicker = new Runnable() {
                   @Override
                   public void run() {
-                      if (!running) return;
+                      if (!running || targets.isEmpty()) return;
+                      if (idx >= targets.size()) idx = 0;
+                      View t = targets.get(idx);
+                      idx++;
                       int[] loc = new int[2];
-                      target.getLocationOnScreen(loc);
-                      float x = loc[0] + target.getWidth() / 2f;
-                      float y = loc[1] + target.getHeight() / 2f;
+                      t.getLocationOnScreen(loc);
+                      float x = loc[0] + t.getWidth() / 2f;
+                      float y = loc[1] + t.getHeight() / 2f;
                       Path path = new Path();
                       path.moveTo(x, y);
-                      GestureDescription.Builder builder = new GestureDescription.Builder();
-                      builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 10));
-                      dispatchGesture(builder.build(), null, null);
-                      handler.postDelayed(this, INTERVAL_MS);
+                      GestureDescription g = new GestureDescription.Builder()
+                              .addStroke(new GestureDescription.StrokeDescription(path, 0, TAP_MS))
+                              .build();
+                      boolean ok = dispatchGesture(g, new GestureResultCallback() {
+                          @Override
+                          public void onCompleted(GestureDescription d) {
+                              scheduleNext();
+                          }
+
+                          @Override
+                          public void onCancelled(GestureDescription d) {
+                              scheduleNext();
+                          }
+                      }, null);
+                      if (!ok) scheduleNext();
                   }
               };
 
@@ -265,36 +435,84 @@ jobs:
                   });
               }
 
+              private void addTarget() {
+                  int i = targets.size();
+                  TextView t = new TextView(this);
+                  t.setText(String.valueOf(i + 1));
+                  t.setTextColor(Color.RED);
+                  t.setTextSize(18);
+                  t.setTypeface(Typeface.DEFAULT_BOLD);
+                  t.setGravity(Gravity.CENTER);
+                  GradientDrawable ring = new GradientDrawable();
+                  ring.setShape(GradientDrawable.OVAL);
+                  ring.setColor(Color.argb(60, 255, 0, 0));
+                  ring.setStroke(dp(3), Color.RED);
+                  t.setBackground(ring);
+                  WindowManager.LayoutParams lp = newParams(currentSizePx(), dp(150) + i * dp(30), dp(300) + i * dp(90));
+                  if (running) lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                  wm.addView(t, lp);
+                  makeDraggable(t, lp, null);
+                  targets.add(t);
+                  targetLps.add(lp);
+              }
+
+              private void syncTargets() {
+                  if (wm == null) return;
+                  int want = wantedTargets();
+                  while (targets.size() < want) addTarget();
+                  while (targets.size() > want) {
+                      int last = targets.size() - 1;
+                      try {
+                          wm.removeView(targets.get(last));
+                      } catch (Exception ignored) {
+                      }
+                      targets.remove(last);
+                      targetLps.remove(last);
+                  }
+                  int px = currentSizePx();
+                  for (int i = 0; i < targets.size(); i++) {
+                      WindowManager.LayoutParams lp = targetLps.get(i);
+                      if (lp.width != px) {
+                          lp.x += (lp.width - px) / 2;
+                          lp.y += (lp.height - px) / 2;
+                          lp.width = px;
+                          lp.height = px;
+                          try {
+                              wm.updateViewLayout(targets.get(i), lp);
+                          } catch (Exception ignored) {
+                          }
+                      }
+                  }
+                  if (idx >= targets.size()) idx = 0;
+              }
+
               private void toggle() {
                   running = !running;
                   buttonBg.setColor(Color.parseColor(running ? "#2E7D32" : "#C62828"));
                   button.setText(running ? "ON" : "OFF");
-                  if (running) {
-                      targetLp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-                  } else {
-                      targetLp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                  for (int i = 0; i < targets.size(); i++) {
+                      WindowManager.LayoutParams lp = targetLps.get(i);
+                      if (running) {
+                          lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                      } else {
+                          lp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                      }
+                      wm.updateViewLayout(targets.get(i), lp);
                   }
-                  wm.updateViewLayout(target, targetLp);
                   handler.removeCallbacks(clicker);
+                  idx = 0;
                   if (running) handler.post(clicker);
               }
 
               @Override
               protected void onServiceConnected() {
                   super.onServiceConnected();
-                  if (target != null) return;
+                  if (wm != null) return;
                   wm = (WindowManager) getSystemService(WINDOW_SERVICE);
 
-                  // Laal gol target: click isi ke center par hota hai
-                  target = new View(this);
-                  GradientDrawable ring = new GradientDrawable();
-                  ring.setShape(GradientDrawable.OVAL);
-                  ring.setColor(Color.argb(60, 255, 0, 0));
-                  ring.setStroke(dp(3), Color.RED);
-                  target.setBackground(ring);
-                  targetLp = newParams(dp(70), dp(150), dp(300));
-                  wm.addView(target, targetLp);
-                  makeDraggable(target, targetLp, null);
+                  // Laal gol nishan: click inhi ke center par hota hai
+                  syncTargets();
+                  prefs().registerOnSharedPreferenceChangeListener(prefListener);
 
                   // ON / OFF button
                   button = new TextView(this);
@@ -329,13 +547,16 @@ jobs:
               public void onDestroy() {
                   running = false;
                   handler.removeCallbacks(clicker);
+                  prefs().unregisterOnSharedPreferenceChangeListener(prefListener);
                   try {
-                      if (target != null) wm.removeView(target);
+                      for (View t : targets) wm.removeView(t);
                       if (button != null) wm.removeView(button);
                   } catch (Exception ignored) {
                   }
-                  target = null;
+                  targets.clear();
+                  targetLps.clear();
                   button = null;
+                  wm = null;
                   super.onDestroy();
               }
           }
