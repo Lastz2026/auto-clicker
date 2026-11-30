@@ -1,0 +1,353 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Write project files
+        run: |
+          mkdir -p app/src/main/java/com/example/autoclicker
+          mkdir -p app/src/main/res/xml
+          mkdir -p app/src/main/res/values
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "AutoClicker"
+          include ':app'
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2g
+          android.useAndroidX=false
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.example.autoclicker'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.example.autoclicker'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_1_8
+                  targetCompatibility JavaVersion.VERSION_1_8
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:label="@string/app_name"
+                  android:allowBackup="false">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <service
+                      android:name=".ClickService"
+                      android:exported="true"
+                      android:label="@string/app_name"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.accessibilityservice"
+                          android:resource="@xml/accessibility_config" />
+                  </service>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/res/xml/accessibility_config.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:canPerformGestures="true"
+              android:description="@string/service_desc"
+              android:notificationTimeout="100" />
+          EOF
+
+          cat > app/src/main/res/values/strings.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">Auto Clicker</string>
+              <string name="service_desc">Screen par ek tap har 0.05 second baad karta hai.</string>
+          </resources>
+          EOF
+
+          cat > app/src/main/java/com/example/autoclicker/MainActivity.java <<'EOF'
+          package com.example.autoclicker;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+
+          public class MainActivity extends Activity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  LinearLayout layout = new LinearLayout(this);
+                  layout.setOrientation(LinearLayout.VERTICAL);
+                  layout.setPadding(48, 96, 48, 48);
+
+                  TextView text = new TextView(this);
+                  text.setTextSize(16);
+                  text.setText("Istemal ka tareeqa:\n\n"
+                          + "1. Neeche button dabayein aur Accessibility mein 'Auto Clicker' ko ON karein.\n"
+                          + "2. Screen par ek laal gol nishan (target) aur ek OFF button nazar aayega.\n"
+                          + "3. Target ko us jagah le jayein jahan click karna hai.\n"
+                          + "4. Game kholein aur OFF button par tap karein. Yeh ON ho jayega aur har 0.05s par click hoga.\n"
+                          + "5. Dobara button dabayein to click band ho jayega.\n\n"
+                          + "Dono ko khenchkar kahin bhi rakh sakte hain.\n");
+
+                  Button open = new Button(this);
+                  open.setText("Accessibility Settings kholein");
+                  open.setOnClickListener(v ->
+                          startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+
+                  layout.addView(text);
+                  layout.addView(open);
+                  setContentView(layout);
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/example/autoclicker/ClickService.java <<'EOF'
+          package com.example.autoclicker;
+
+          import android.accessibilityservice.AccessibilityService;
+          import android.accessibilityservice.GestureDescription;
+          import android.graphics.Color;
+          import android.graphics.PixelFormat;
+          import android.graphics.Path;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.view.Gravity;
+          import android.view.MotionEvent;
+          import android.view.View;
+          import android.view.WindowManager;
+          import android.view.accessibility.AccessibilityEvent;
+          import android.widget.TextView;
+
+          public class ClickService extends AccessibilityService {
+              private static final long INTERVAL_MS = 50; // 0.05 second
+
+              private WindowManager wm;
+              private View target;
+              private WindowManager.LayoutParams targetLp;
+              private TextView button;
+              private WindowManager.LayoutParams buttonLp;
+              private GradientDrawable buttonBg;
+              private boolean running = false;
+              private final Handler handler = new Handler(Looper.getMainLooper());
+
+              private final Runnable clicker = new Runnable() {
+                  @Override
+                  public void run() {
+                      if (!running) return;
+                      int[] loc = new int[2];
+                      target.getLocationOnScreen(loc);
+                      float x = loc[0] + target.getWidth() / 2f;
+                      float y = loc[1] + target.getHeight() / 2f;
+                      Path path = new Path();
+                      path.moveTo(x, y);
+                      GestureDescription.Builder builder = new GestureDescription.Builder();
+                      builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 10));
+                      dispatchGesture(builder.build(), null, null);
+                      handler.postDelayed(this, INTERVAL_MS);
+                  }
+              };
+
+              private int dp(int v) {
+                  return (int) (v * getResources().getDisplayMetrics().density);
+              }
+
+              private WindowManager.LayoutParams newParams(int size, int x, int y) {
+                  WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                          size, size,
+                          WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                  | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                          PixelFormat.TRANSLUCENT);
+                  lp.gravity = Gravity.TOP | Gravity.START;
+                  lp.x = x;
+                  lp.y = y;
+                  return lp;
+              }
+
+              private void makeDraggable(final View v, final WindowManager.LayoutParams lp,
+                                         final Runnable onTap) {
+                  v.setOnTouchListener(new View.OnTouchListener() {
+                      int startX, startY;
+                      float downX, downY;
+                      boolean moved;
+
+                      @Override
+                      public boolean onTouch(View view, MotionEvent e) {
+                          switch (e.getAction()) {
+                              case MotionEvent.ACTION_DOWN:
+                                  startX = lp.x;
+                                  startY = lp.y;
+                                  downX = e.getRawX();
+                                  downY = e.getRawY();
+                                  moved = false;
+                                  return true;
+                              case MotionEvent.ACTION_MOVE:
+                                  float mx = e.getRawX() - downX;
+                                  float my = e.getRawY() - downY;
+                                  if (Math.abs(mx) > 15 || Math.abs(my) > 15) moved = true;
+                                  if (moved) {
+                                      lp.x = startX + (int) mx;
+                                      lp.y = startY + (int) my;
+                                      wm.updateViewLayout(v, lp);
+                                  }
+                                  return true;
+                              case MotionEvent.ACTION_UP:
+                                  if (!moved && onTap != null) onTap.run();
+                                  return true;
+                          }
+                          return false;
+                      }
+                  });
+              }
+
+              private void toggle() {
+                  running = !running;
+                  buttonBg.setColor(Color.parseColor(running ? "#2E7D32" : "#C62828"));
+                  button.setText(running ? "ON" : "OFF");
+                  if (running) {
+                      targetLp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                  } else {
+                      targetLp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                  }
+                  wm.updateViewLayout(target, targetLp);
+                  handler.removeCallbacks(clicker);
+                  if (running) handler.post(clicker);
+              }
+
+              @Override
+              protected void onServiceConnected() {
+                  super.onServiceConnected();
+                  if (target != null) return;
+                  wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+
+                  // Laal gol target: click isi ke center par hota hai
+                  target = new View(this);
+                  GradientDrawable ring = new GradientDrawable();
+                  ring.setShape(GradientDrawable.OVAL);
+                  ring.setColor(Color.argb(60, 255, 0, 0));
+                  ring.setStroke(dp(3), Color.RED);
+                  target.setBackground(ring);
+                  targetLp = newParams(dp(70), dp(150), dp(300));
+                  wm.addView(target, targetLp);
+                  makeDraggable(target, targetLp, null);
+
+                  // ON / OFF button
+                  button = new TextView(this);
+                  button.setText("OFF");
+                  button.setTextColor(Color.WHITE);
+                  button.setTextSize(14);
+                  button.setGravity(Gravity.CENTER);
+                  buttonBg = new GradientDrawable();
+                  buttonBg.setShape(GradientDrawable.OVAL);
+                  buttonBg.setColor(Color.parseColor("#C62828"));
+                  button.setBackground(buttonBg);
+                  buttonLp = newParams(dp(64), dp(20), dp(150));
+                  wm.addView(button, buttonLp);
+                  makeDraggable(button, buttonLp, new Runnable() {
+                      @Override
+                      public void run() {
+                          toggle();
+                      }
+                  });
+              }
+
+              @Override
+              public void onAccessibilityEvent(AccessibilityEvent event) {
+              }
+
+              @Override
+              public void onInterrupt() {
+                  if (running) toggle();
+              }
+
+              @Override
+              public void onDestroy() {
+                  running = false;
+                  handler.removeCallbacks(clicker);
+                  try {
+                      if (target != null) wm.removeView(target);
+                      if (button != null) wm.removeView(button);
+                  } catch (Exception ignored) {
+                  }
+                  target = null;
+                  button = null;
+                  super.onDestroy();
+              }
+          }
+          EOF
+
+      - name: Accept Android licenses
+        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoClicker-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
